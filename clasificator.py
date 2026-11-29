@@ -3,100 +3,55 @@ import torch
 import gradio as gr
 from transformers import pipeline
 
-# 1. Nombres de los modelos de clasificación Zero-Shot
-MOD_MEDIO = "facebook/bart-large-mnli"
-MOD_LIGERO = "valhalla/distilbart-mnli-12-3"
+# 1. Modelos Image-to-Text (BLIP)
+MOD_MEDIO = "Salesforce/blip-image-captioning-large"
+MOD_LIGERO = "Salesforce/blip-image-captioning-base"
 
-# 2. Detección automática de hardware (0 = GPU CUDA, -1 = CPU)
+# 2. Detección automática de hardware
 dispositivo_id = 0 if torch.cuda.is_available() else -1
 nombre_hw = "GPU (CUDA)" if dispositivo_id == 0 else "CPU"
 
-# Cargamos ambos pipelines de transformers
-pipe_medio = pipeline(
-    task="zero-shot-classification",
-    model=MOD_MEDIO,
-    device=dispositivo_id
-)
-
-pipe_ligero = pipeline(
-    task="zero-shot-classification",
-    model=MOD_LIGERO,
-    device=dispositivo_id
-)
+pipe_medio = pipeline("image-to-text", model=MOD_MEDIO, device=dispositivo_id)
+pipe_ligero = pipeline("image-to-text", model=MOD_LIGERO, device=dispositivo_id)
 
 
-# 3. Función auxiliar común (recibe el texto en inglés y las etiquetas separadas por comas)
-def ejecutar_clasificacion(texto_en, etiquetas_str, pipe):
-    if not texto_en or not texto_en.strip():
-        return {}, "0.00 s"
-
-    # Limpiamos las categorías escritas por el usuario en una lista
-    etiquetas = [e.strip() for e in etiquetas_str.split(",") if e.strip()]
-    if not etiquetas:
-        return {}, "0.00 s"
+# 3. Función común: extrae contexto/categoría de cualquier imagen PIL
+def ejecutar_etiquetado(imagen_pil, pipe):
+    if imagen_pil is None:
+        return "", "0.00 s (Omitido)"
 
     inicio = time.time()
 
-    # Ejecutamos la clasificación Zero-Shot
-    resultado = pipe(texto_en, candidate_labels=etiquetas)
-
-    # Convertimos las listas 'labels' y 'scores' en un diccionario {etiqueta: probabilidad} para gr.Label
-    puntuaciones = dict(zip(resultado["labels"], resultado["scores"]))
+    # Pasamos tanto la imagen como el texto guía requerido por la nueva API de transformers
+    resultado = pipe(images=imagen_pil, text="a scene of")
+    contexto = resultado[0]["generated_text"].strip().capitalize()
 
     tiempo = f"{time.time() - inicio:.3f} s ({nombre_hw})"
-    return puntuaciones, tiempo
+    return contexto, tiempo
 
 
-# Funciones modulares listas para importar en app.py
-def clasificar_medio(texto_en, etiquetas_str):
-    return ejecutar_clasificacion(texto_en, etiquetas_str, pipe_medio)
+def clasificar_medio(imagen_pil):
+    return ejecutar_etiquetado(imagen_pil, pipe_medio)
 
 
-def clasificar_ligero(texto_en, etiquetas_str):
-    return ejecutar_clasificacion(texto_en, etiquetas_str, pipe_ligero)
+def clasificar_ligero(imagen_pil):
+    return ejecutar_etiquetado(imagen_pil, pipe_ligero)
 
 
-# 4. Interfaz de prueba aislada con pestañas
+# 4. Interfaz aislada
 if __name__ == "__main__":
-    etiquetas_defecto = "Architecture, Furniture, Vehicle, Sculpture, Product Design, Digital Art"
-
-    with gr.Blocks(title="Fase 4: Clasificador Zero-Shot") as demo:
-        gr.Markdown(f"# Fase 4: Clasificación Automática del Diseño (Zero-Shot) | Hardware: **{nombre_hw}**")
-
-        # Pestaña 1: Modelo Medio (BART-Large)
-        with gr.Tab("Modelo Medio: BART-Large MNLI (~1.6 GB)"):
+    with gr.Blocks(title="Extractor de Contexto Visual (Image-to-Text)") as demo:
+        gr.Markdown(f"# Extractor de Contexto / Categoría Visual | Hardware: **{nombre_hw}**")
+        with gr.Tab("Modelo Medio: BLIP Large"):
             gr.Interface(
                 fn=clasificar_medio,
-                inputs=[
-                    gr.Textbox(label="Descripción en Inglés (salida de Fase 1)", lines=2),
-                    gr.Textbox(label="Categorías candidatas (separadas por comas)", value=etiquetas_defecto)
-                ],
-                outputs=[
-                    gr.Label(label="Probabilidad por Categoría", num_top_classes=4),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A futuristic monument in Monzalbarba town square, 3D concept art", etiquetas_defecto],
-                    ["An ergonomic wooden chair with minimalist curves", etiquetas_defecto]
-                ]
+                inputs=gr.Image(label="Imagen de referencia o boceto", type="pil"),
+                outputs=[gr.Textbox(label="Contexto / Categoría detectada"), gr.Textbox(label="Tiempo")]
             )
-
-        # Pestaña 2: Modelo Ligero (DistilBART)
-        with gr.Tab("Modelo Ligero: DistilBART MNLI (~900 MB)"):
+        with gr.Tab("Modelo Ligero: BLIP Base"):
             gr.Interface(
                 fn=clasificar_ligero,
-                inputs=[
-                    gr.Textbox(label="Descripción en Inglés (salida de Fase 1)", lines=2),
-                    gr.Textbox(label="Categorías candidatas (separadas por comas)", value=etiquetas_defecto)
-                ],
-                outputs=[
-                    gr.Label(label="Probabilidad por Categoría", num_top_classes=4),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A futuristic monument in Monzalbarba town square, 3D concept art", etiquetas_defecto],
-                    ["A sports electric car prototype with aerodynamic lines", etiquetas_defecto]
-                ]
+                inputs=gr.Image(label="Imagen de referencia o boceto", type="pil"),
+                outputs=[gr.Textbox(label="Contexto / Categoría detectada"), gr.Textbox(label="Tiempo")]
             )
-
     demo.launch()
