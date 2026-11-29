@@ -1,57 +1,89 @@
+"""Fase 3: descripción de imágenes en inglés mediante BLIP."""
+
+import gc
 import time
+from threading import Lock
+
 import torch
 import gradio as gr
-from transformers import pipeline
+from transformers import BlipForConditionalGeneration, BlipProcessor
 
-# 1. Modelos Image-to-Text (BLIP)
 MOD_MEDIO = "Salesforce/blip-image-captioning-large"
 MOD_LIGERO = "Salesforce/blip-image-captioning-base"
 
-# 2. Detección automática de hardware
-dispositivo_id = 0 if torch.cuda.is_available() else -1
-nombre_hw = "GPU (CUDA)" if dispositivo_id == 0 else "CPU"
+# El bloqueo protege la carga y el uso del único modelo BLIP en memoria.
+_bloqueo_modelo = Lock()
+_modelo_actual = None
+_modelo = None
+_procesador = None
 
-pipe_medio = pipeline("image-to-text", model=MOD_MEDIO, device=dispositivo_id)
-pipe_ligero = pipeline("image-to-text", model=MOD_LIGERO, device=dispositivo_id)
+
+def _cargar_modelo(modelo_id, dispositivo):
+    """Carga BLIP y su procesador, o reutiliza los que están en memoria.
+
+    Al cambiar de modelo se libera el anterior. CUDA utiliza precisión de
+    16 bits para reducir el consumo de memoria.
+    """
+    global _modelo_actual, _modelo, _procesador
+
+    clave = (modelo_id, dispositivo)
+    if _modelo_actual == clave:
+        return _procesador, _modelo
+
+    _modelo_actual = _modelo = _procesador = None
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    procesador = BlipProcessor.from_pretrained(modelo_id)
+    modelo = BlipForConditionalGeneration.from_pretrained(modelo_id)
+    if dispositivo == "cuda":
+        modelo = modelo.half()
+    modelo = modelo.to(dispositivo)
+    modelo.eval()
+    _procesador, _modelo, _modelo_actual = procesador, modelo, clave
+    return procesador, modelo
 
 
-# 3. Función común: extrae contexto/categoría de cualquier imagen PIL
-def ejecutar_etiquetado(imagen_pil, pipe):
+def ejecutar_etiquetado(imagen_pil, modelo_id):
+    """Describe una imagen PIL y devuelve el texto en inglés y el tiempo.
+
+    La imagen se convierte a RGB antes de procesarla; el tiempo no incluye
+    la carga inicial del modelo. Una imagen ausente produce un error de Gradio.
+    """
     if imagen_pil is None:
-        return "", "0.00 s (Omitido)"
+        raise gr.Error("Selecciona una imagen.")
 
-    inicio = time.time()
+    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
+    tipo_dato = torch.float16 if dispositivo == "cuda" else torch.float32
+    with _bloqueo_modelo:
+        procesador, modelo = _cargar_modelo(modelo_id, dispositivo)
+        if dispositivo == "cuda":
+            torch.cuda.synchronize()
+        inicio = time.perf_counter()
+        entradas = procesador(images=imagen_pil.convert("RGB"), return_tensors="pt")
+        entradas = entradas.to(device=dispositivo, dtype=tipo_dato)
+        with torch.inference_mode():
+            resultado = modelo.generate(**entradas, max_new_tokens=50)
+        descripcion = procesador.batch_decode(resultado, skip_special_tokens=True)[0].strip()
+        if dispositivo == "cuda":
+            torch.cuda.synchronize()
+        tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
 
-    # Pasamos tanto la imagen como el texto guía requerido por la nueva API de transformers
-    resultado = pipe(images=imagen_pil, text="a scene of")
-    contexto = resultado[0]["generated_text"].strip().capitalize()
-
-    tiempo = f"{time.time() - inicio:.3f} s ({nombre_hw})"
-    return contexto, tiempo
+    return descripcion, tiempo
 
 
 def clasificar_medio(imagen_pil):
-    return ejecutar_etiquetado(imagen_pil, pipe_medio)
+    """Describe la imagen con BLIP Large."""
+    return ejecutar_etiquetado(imagen_pil, MOD_MEDIO)
 
 
 def clasificar_ligero(imagen_pil):
-    return ejecutar_etiquetado(imagen_pil, pipe_ligero)
+    """Describe la imagen con BLIP Base."""
+    return ejecutar_etiquetado(imagen_pil, MOD_LIGERO)
 
 
-# 4. Interfaz aislada
 if __name__ == "__main__":
-    with gr.Blocks(title="Extractor de Contexto Visual (Image-to-Text)") as demo:
-        gr.Markdown(f"# Extractor de Contexto / Categoría Visual | Hardware: **{nombre_hw}**")
-        with gr.Tab("Modelo Medio: BLIP Large"):
-            gr.Interface(
-                fn=clasificar_medio,
-                inputs=gr.Image(label="Imagen de referencia o boceto", type="pil"),
-                outputs=[gr.Textbox(label="Contexto / Categoría detectada"), gr.Textbox(label="Tiempo")]
-            )
-        with gr.Tab("Modelo Ligero: BLIP Base"):
-            gr.Interface(
-                fn=clasificar_ligero,
-                inputs=gr.Image(label="Imagen de referencia o boceto", type="pil"),
-                outputs=[gr.Textbox(label="Contexto / Categoría detectada"), gr.Textbox(label="Tiempo")]
-            )
-    demo.launch()
+    from vistas.descripcion import crear_vista
+
+    crear_vista(clasificar_medio, clasificar_ligero).launch()

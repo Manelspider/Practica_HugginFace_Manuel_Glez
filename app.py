@@ -1,136 +1,165 @@
-import time
+"""Profundia: de una idea a su imagen y su profundidad, etapa por etapa."""
+
+from html import escape
+from pathlib import Path
+
 import gradio as gr
 
-# 1. Importamos tus 4 módulos con sus nombres actuales
-from translator_es_en import traducir_tencent, traducir_qwen
-from text_to_image import generar_medio, generar_ligero
-from image_to_3D import esquematizar_medio, esquematizar_ligero
-from clasificator import clasificar_medio, clasificar_ligero
+from pipeline import NOMBRES_ETAPAS, seguir_pipeline
+
+TEMA = gr.themes.Soft(
+    primary_hue="red", secondary_hue="rose", neutral_hue="zinc",
+    font=("ui-sans-serif", "system-ui", "sans-serif"),
+)
+
+ICONOS = {"espera": "○", "curso": "●", "listo": "✓", "omitida": "–"}
+ETIQUETAS = {"espera": "En espera", "omitida": "No seleccionada"}
+
+AJUSTES_PASOS = {
+    "ligero": {"minimum": 10, "maximum": 25, "value": 15, "step": 5, "label": "Pasos de generación · Tiny-SD"},
+    "complejo": {"minimum": 1, "maximum": 4, "value": 2, "step": 1, "label": "Pasos de generación · SDXL-Turbo"},
+}
+
+INICIO = '<div class="espera">Elige las etapas, escribe tu idea y pulsa «Crear». Aquí verás el avance.</div>'
 
 
-# 2. Pipeline adaptable (con o sin imagen previa)
-def ejecutar_pipeline(idea_es, img_referencia, pasos, modo_complejo):
-    if not idea_es or not idea_es.strip():
-        return "", "", None, None, "Escribe una idea para empezar."
+def dibujar_progreso(progreso):
+    """Convierte el estado de las etapas en HTML para la franja de avance."""
+    if progreso["aviso"]:
+        return f'<div class="aviso">⚠ {escape(progreso["aviso"])}</div>'
 
-    t_inicio = time.time()
-
-    if modo_complejo:
-        fn_trad, fn_img, fn_3d, fn_ctx = traducir_tencent, generar_medio, esquematizar_medio, clasificar_medio
-    else:
-        fn_trad, fn_img, fn_3d, fn_ctx = traducir_qwen, generar_ligero, esquematizar_ligero, clasificar_ligero
-
-    # PASO A: Traducción de la idea en español -> inglés
-    prompt_en, t_trad = fn_trad(idea_es)
-
-    # PASO B: ¿Hay imagen previa?
-    if img_referencia is not None:
-        # Extraemos el contexto de la imagen previa y lo unimos al prompt de generación
-        contexto_visual, t_ctx = fn_ctx(img_referencia)
-        prompt_final = f"{prompt_en}, inspired by {contexto_visual.lower()}"
-        origen_ctx = "Imagen previa"
-    else:
-        # Si no hay imagen previa, seguimos directamente con el prompt traducido
-        prompt_final = prompt_en
-        origen_ctx = "Boceto generado"
-
-    # PASO C: Generación de diseño 2D
-    img_2d, t_img = fn_img(prompt_final, pasos)
-
-    # PASO D: Esquematizado 3D (Mapa de profundidad)
-    mapa_3d, t_3d = fn_3d(img_2d)
-
-    # Si no hubo imagen previa al principio, sacamos ahora el contexto/categoría del boceto generado
-    if img_referencia is None:
-        contexto_visual, t_ctx = fn_ctx(img_2d)
-
-    # Desglose de tiempos
-    t_total = time.time() - t_inicio
-    tiempos = (
-        f"• Traducción (ES→EN):        {t_trad}\n"
-        f"• Contexto ({origen_ctx}): {t_ctx}\n"
-        f"• Diseño 2D:                 {t_img}\n"
-        f"• Esquema 3D:                {t_3d}\n"
-        f"───────────────────────────────────────\n"
-        f"TOTAL GLOBAL:                {t_total:.3f} s"
+    tarjetas = []
+    for fila in progreso["filas"]:
+        estado = fila["estado"]
+        detalle = ETIQUETAS.get(estado, fila["detalle"])
+        if estado == "curso":
+            detalle = f"En curso · {detalle}"
+        tarjetas.append(
+            f'<div class="paso {estado}"><span class="icono">{ICONOS[estado]}</span>'
+            f'<div><b>{escape(fila["nombre"])}</b><small>{escape(detalle)}</small></div></div>'
+        )
+    return (
+        f'<div class="pasos">{"".join(tarjetas)}</div>'
+        f'<div class="total">Tiempo total: {escape(progreso["total"])}</div>'
     )
 
-    return prompt_final, contexto_visual, img_2d, mapa_3d, tiempos
+
+def actualizar_vista(idea, referencia, etapas, modo, pasos):
+    """Publica los avances sin reenviar imágenes que no han cambiado."""
+    anteriores = None
+    for resultado in seguir_pipeline(idea, referencia, etapas, modo, pasos):
+        progreso = dibujar_progreso(resultado[4])
+        if anteriores is None:
+            yield (*resultado[:4], progreso)
+        else:
+            cambios = [
+                valor if valor is not anterior else gr.skip()
+                for valor, anterior in zip(resultado[:4], anteriores[:4])
+            ]
+            yield (*cambios, progreso)
+        anteriores = resultado
 
 
-def lanzar_complejo(idea, img_ref, pasos):
-    return ejecutar_pipeline(idea, img_ref, pasos, modo_complejo=True)
+def adaptar_interfaz(etapas):
+    """Muestra las entradas y los resultados de las etapas elegidas."""
+    etapas = set(etapas or [])
+    traduce = 1 in etapas
+    necesita_imagen = bool(etapas & {3, 4}) and 2 not in etapas
+    idea = gr.update(
+        visible=bool(etapas & {1, 2}),
+        label="Tu idea en español" if traduce else "Texto en inglés para crear la imagen",
+    )
+    return (
+        idea,
+        gr.update(open=necesita_imagen),
+        gr.update(visible=2 in etapas),
+        gr.update(visible=2 in etapas),
+        gr.update(visible=4 in etapas),
+        gr.update(visible=4 in etapas),
+        gr.update(
+            visible=bool(etapas & {1, 2}),
+            label="Texto usado para crear la imagen · inglés" if 2 in etapas else "Traducción al inglés",
+        ),
+        gr.update(visible=3 in etapas),
+    )
 
 
-def lanzar_ligero(idea, img_ref, pasos):
-    return ejecutar_pipeline(idea, img_ref, pasos, modo_complejo=False)
+def ajustar_pasos(modo):
+    """Cambia el rango de pasos según el generador del modo elegido."""
+    return gr.update(**AJUSTES_PASOS[modo])
 
 
-# 3. Interfaz limpia en Gradio
-with gr.Blocks(title="Estudio de Diseño y Esquematizado 3D") as demo:
-    gr.Markdown("# Estudio de Diseño y Esquematizado 3D (Pipeline Adaptativo)")
+with gr.Blocks(title="Profundia") as demo:
+    gr.HTML("""
+        <div class="hero">
+            <div class="marca">Profundi<span>a</span></div>
+            <p>Convierte una idea en una imagen y descubre su profundidad.
+            Usa las cuatro etapas o solo las que necesites.</p>
+        </div>
+    """)
 
-    # --- PESTAÑA 1: MODO COMPLEJO ---
-    with gr.Tab("Modo Complejo (Alta Calidad)"):
-        with gr.Row():
-            with gr.Column(scale=1):
-                in_idea_c = gr.Textbox(label="1. Idea en Español (Obligatoria)", placeholder="Describe tu diseño...", lines=2)
-                in_ref_c = gr.Image(label="2. Imagen previa de referencia (Opcional)", type="pil")
-                in_pasos_c = gr.Slider(1, 4, value=2, step=1, label="Pasos de imagen (SDXL-Turbo)")
-                btn_c = gr.Button("Generar Proyecto Completo", variant="primary")
-                gr.Examples(
-                    examples=[
-                        ["Un monumento futurista en la plaza del pueblo", None, 2],
-                        ["Una torre medieval bajo un cielo estrellado", None, 3]
-                    ],
-                    inputs=[in_idea_c, in_ref_c, in_pasos_c]
+    with gr.Row():
+        with gr.Column(scale=4, min_width=330, elem_classes="panel"):
+            gr.Markdown("### 1 · Prepara tu recorrido")
+            etapas = gr.CheckboxGroup(
+                choices=[(f"{n} · {nombre}", n) for n, nombre in NOMBRES_ETAPAS.items()],
+                value=list(NOMBRES_ETAPAS),
+                label="Etapas que quieres ejecutar",
+                info="Puedes elegir cualquier combinación: solo la 1, solo la 3, de la 1 a la 3 o todas.",
+            )
+            idea = gr.Textbox(
+                label="Tu idea en español", lines=3,
+                placeholder="Por ejemplo: una torre medieval bajo un cielo estrellado",
+            )
+            with gr.Accordion("Imagen propia · opcional", open=False) as caja_imagen:
+                gr.Markdown(
+                    "Si creas una imagen, servirá de inspiración. Si solo usas las etapas 3 o 4, "
+                    "será la imagen analizada.",
+                    elem_classes="hint",
                 )
+                referencia = gr.Image(label="Imagen", type="pil")
+            modo = gr.Radio(
+                choices=[("Ligero · menor consumo", "ligero"), ("Complejo · más detalle", "complejo")],
+                value="ligero", label="Modelos",
+            )
+            pasos = gr.Slider(**AJUSTES_PASOS["ligero"])
+            boton = gr.Button("Crear", variant="primary", size="lg")
+            gr.Examples(
+                examples=[
+                    ["Un monumento futurista en la plaza del pueblo"],
+                    ["Una silla ergonómica de madera minimalista"],
+                    ["Una torre medieval bajo un cielo estrellado"],
+                ],
+                inputs=[idea], label="Prueba una idea",
+            )
 
-            with gr.Column(scale=2):
-                with gr.Row():
-                    out_img_c = gr.Image(label="Boceto 2D Generado", type="pil")
-                    out_3d_c = gr.Image(label="Esquema Relieve 3D", type="pil")
-                with gr.Row():
-                    out_trad_c = gr.Textbox(label="Prompt Final (EN)", lines=2)
-                    out_ctx_c = gr.Textbox(label="Categoría / Contexto Detectado", lines=2)
-                    out_time_c = gr.Textbox(label="Tiempos de Ejecución", lines=6)
+        with gr.Column(scale=7, min_width=330, elem_classes="panel"):
+            gr.Markdown("### 2 · Sigue el avance y mira el resultado")
+            progreso = gr.HTML(INICIO)
+            gr.Markdown(
+                "El contador en curso y el total incluyen la carga de modelos. "
+                "Al terminar cada etapa se muestra su tiempo de inferencia.",
+                elem_classes="hint",
+            )
+            with gr.Row():
+                imagen = gr.Image(label="Imagen creada", type="pil", interactive=False)
+                profundidad = gr.Image(label="Profundidad relativa", type="pil", interactive=False)
+            aviso_profundidad = gr.Markdown("El mapa no es una malla ni un modelo 3D.", elem_classes="hint")
+            prompt = gr.Textbox(label="Texto usado para crear la imagen · inglés", lines=2, interactive=False)
+            descripcion = gr.Textbox(label="Descripción de la imagen · inglés", lines=2, interactive=False)
 
-        btn_c.click(
-            fn=lanzar_complejo,
-            inputs=[in_idea_c, in_ref_c, in_pasos_c],
-            outputs=[out_trad_c, out_ctx_c, out_img_c, out_3d_c, out_time_c]
-        )
-
-    # --- PESTAÑA 2: MODO LIGERO ---
-    with gr.Tab("Modo Ligero (Rápido / Poca VRAM)"):
-        with gr.Row():
-            with gr.Column(scale=1):
-                in_idea_l = gr.Textbox(label="1. Idea en Español (Obligatoria)", placeholder="Describe tu diseño...", lines=2)
-                in_ref_l = gr.Image(label="2. Imagen previa de referencia (Opcional)", type="pil")
-                in_pasos_l = gr.Slider(10, 25, value=15, step=5, label="Pasos de imagen (Tiny-SD)")
-                btn_l = gr.Button("Generar Proyecto Rápido", variant="primary")
-                gr.Examples(
-                    examples=[
-                        ["Un monumento futurista en la plaza del pueblo", None, 15],
-                        ["Una silla ergonómica de madera minimalista", None, 15]
-                    ],
-                    inputs=[in_idea_l, in_ref_l, in_pasos_l]
-                )
-
-            with gr.Column(scale=2):
-                with gr.Row():
-                    out_img_l = gr.Image(label="Boceto 2D Generado", type="pil")
-                    out_3d_l = gr.Image(label="Esquema Relieve 3D", type="pil")
-                with gr.Row():
-                    out_trad_l = gr.Textbox(label="Prompt Final (EN)", lines=2)
-                    out_ctx_l = gr.Textbox(label="Categoría / Contexto Detectado", lines=2)
-                    out_time_l = gr.Textbox(label="Tiempos de Ejecución", lines=6)
-
-        btn_l.click(
-            fn=lanzar_ligero,
-            inputs=[in_idea_l, in_ref_l, in_pasos_l],
-            outputs=[out_trad_l, out_ctx_l, out_img_l, out_3d_l, out_time_l]
-        )
+    etapas.change(
+        adaptar_interfaz,
+        etapas,
+        [idea, caja_imagen, pasos, imagen, profundidad, aviso_profundidad, prompt, descripcion],
+    )
+    modo.change(ajustar_pasos, modo, pasos)
+    boton.click(
+        fn=actualizar_vista,
+        inputs=[idea, referencia, etapas, modo, pasos],
+        outputs=[prompt, descripcion, imagen, profundidad, progreso],
+        show_progress="hidden",
+    )
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(theme=TEMA, css_paths=Path(__file__).parent / "vistas" / "estilos.css")

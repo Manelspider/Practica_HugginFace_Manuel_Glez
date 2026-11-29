@@ -1,0 +1,59 @@
+.gradio-container { max-width: 1280px !important; margin: auto; }
+
+.hero {
+    background: radial-gradient(circle at 85% 10%, rgba(239, 68, 68, .3), transparent 38%),
+                linear-gradient(120deg, #1c1c20 0%, #36363d 100%);
+    color: #fff;
+    padding: 2.2rem 2.4rem;
+    border-radius: 24px;
+    margin-bottom: 1.2rem;
+}
+.hero .marca { font-size: clamp(2.2rem, 4vw, 3.4rem); font-weight: 800; letter-spacing: -.02em; }
+.hero .marca span { color: #fca5a5; }
+.hero p { color: #f5e5e5; margin: .5rem 0 0; font-size: 1.05rem; max-width: 60ch; }
+
+.panel {
+    padding: 1.3rem;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 20px;
+    background: var(--block-background-fill);
+}
+.hint { opacity: .75; font-size: .88rem; }
+.pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .6rem; }
+.paso {
+    display: flex;
+    gap: .65rem;
+    align-items: center;
+    padding: .7rem .85rem;
+    border: 1px solid var(--border-color-primary);
+    border-radius: 14px;
+}
+.paso .icono {
+    flex: none;
+    width: 1.8rem;
+    height: 1.8rem;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    background: var(--background-fill-secondary);
+}
+.paso b { display: block; font-size: .92rem; }
+.paso small { opacity: .75; }
+.paso.curso { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .2); }
+.paso.curso .icono { animation: pulso 1s ease-in-out infinite; background: #b91c1c; color: #fff; }
+.paso.listo .icono { background: #b91c1c; color: #fff; }
+.paso.omitida { opacity: .4; }
+.total { margin-top: .7rem; font-size: .9rem; opacity: .85; }
+.aviso { padding: .9rem 1rem; border-left: 4px solid #ef4444; border-radius: 8px; background: rgba(239, 68, 68, .12); }
+.espera { padding: .9rem 1rem; border-radius: 12px; background: var(--background-fill-secondary); opacity: .85; }
+
+@keyframes pulso { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) {
+    .paso.curso .icono { animation: none; }
+}
+@media (max-width: 600px) {
+    .gradio-container { min-width: 0 !important; width: 100% !important; }
+    .hero { padding: 1.5rem; border-radius: 16px; }
+    .panel { padding: 1rem; }
+}

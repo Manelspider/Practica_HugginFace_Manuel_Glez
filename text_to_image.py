@@ -1,102 +1,94 @@
+"""Fase 2: generación de imágenes con SDXL-Turbo o Tiny-SD."""
+
+import gc
 import time
+from threading import Lock
+
 import torch
-import gradio as gr
 from diffusers import AutoPipelineForText2Image, StableDiffusionPipeline
 
-# 1. Nombres de los modelos (Medio para GPU / Ultraligero para poca VRAM o CPU)
 MOD_MEDIO = "stabilityai/sdxl-turbo"
 MOD_LIGERO = "segmind/tiny-sd"
 
-# 2. Detección automática de hardware (GPU CUDA o CPU de respaldo)
-dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-tipo_dato = torch.float16 if dispositivo == "cuda" else torch.float32
-
-# Cargamos el modelo medio (SDXL-Turbo)
-pipe_medio = AutoPipelineForText2Image.from_pretrained(
-    MOD_MEDIO,
-    torch_dtype=tipo_dato,
-    variant="fp16" if dispositivo == "cuda" else None
-).to(dispositivo)
-
-# Cargamos el modelo ultraligero (Tiny-SD)
-pipe_ligero = StableDiffusionPipeline.from_pretrained(
-    MOD_LIGERO,
-    torch_dtype=tipo_dato
-).to(dispositivo)
+# El bloqueo protege la carga y el uso del único generador en memoria.
+_bloqueo_modelo = Lock()
+_modelo_actual = None
+_pipeline_actual = None
 
 
-# 3. Funciones modulares (listas para importar luego en app.py)
-def generar_medio(prompt_en, pasos=2):
+def _cargar_generador(modelo_id, dispositivo):
+    """Carga el generador solicitado o reutiliza el que ya está en memoria.
+
+    Al cambiar de modelo se libera el anterior para reducir el uso de memoria.
+    CUDA utiliza precisión de 16 bits; CPU utiliza 32 bits.
+    """
+    global _modelo_actual, _pipeline_actual
+
+    clave = (modelo_id, dispositivo)
+    if _modelo_actual == clave:
+        return _pipeline_actual
+
+    _pipeline_actual = _modelo_actual = None
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    tipo_dato = torch.float16 if dispositivo == "cuda" else torch.float32
+    if modelo_id == MOD_MEDIO:
+        pipe = AutoPipelineForText2Image.from_pretrained(
+            modelo_id,
+            torch_dtype=tipo_dato,
+            variant="fp16" if dispositivo == "cuda" else None,
+        )
+    else:
+        pipe = StableDiffusionPipeline.from_pretrained(modelo_id, torch_dtype=tipo_dato)
+
+    _pipeline_actual = pipe.to(dispositivo)
+    _modelo_actual = clave
+    return _pipeline_actual
+
+
+def ejecutar_generacion(prompt_en, pasos, modelo_id, dispositivo, guidance_scale):
+    """Genera una imagen de 512 × 512 y devuelve la imagen y el tiempo.
+
+    ``pasos`` controla las iteraciones de generación y ``guidance_scale`` la
+    influencia del texto. El tiempo no incluye la carga inicial del modelo.
+    """
     if not prompt_en or not prompt_en.strip():
         return None, "0.00 s"
 
-    inicio = time.time()
-    # SDXL-Turbo funciona con guidance_scale=0.0 y entre 1 y 4 pasos
-    imagen = pipe_medio(
-        prompt=prompt_en,
-        num_inference_steps=int(pasos),
-        guidance_scale=0.0
-    ).images[0]
+    with _bloqueo_modelo:
+        pipe = _cargar_generador(modelo_id, dispositivo)
+        if dispositivo == "cuda":
+            torch.cuda.synchronize()
+        inicio = time.perf_counter()
+        imagen = pipe(
+            prompt=prompt_en,
+            num_inference_steps=int(pasos),
+            guidance_scale=guidance_scale,
+            height=512,
+            width=512,
+        ).images[0]
+        if dispositivo == "cuda":
+            torch.cuda.synchronize()
+        tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
 
-    tiempo = f"{time.time() - inicio:.3f} s ({dispositivo.upper()})"
     return imagen, tiempo
+
+
+def generar_medio(prompt_en, pasos=2):
+    """Genera con SDXL-Turbo y sus ajustes de pasos y guía."""
+    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
+    return ejecutar_generacion(prompt_en, pasos, MOD_MEDIO, dispositivo, guidance_scale=0.0)
 
 
 def generar_ligero(prompt_en, pasos=15):
-    if not prompt_en or not prompt_en.strip():
-        return None, "0.00 s"
-
-    inicio = time.time()
-    # Tiny-SD es Stable Diffusion clásico (guidance_scale=7.5)
-    imagen = pipe_ligero(
-        prompt=prompt_en,
-        num_inference_steps=int(pasos),
-        guidance_scale=7.5
-    ).images[0]
-
-    tiempo = f"{time.time() - inicio:.3f} s ({dispositivo.upper()})"
-    return imagen, tiempo
+    """Genera con Tiny-SD y sus ajustes de pasos y guía."""
+    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
+    return ejecutar_generacion(prompt_en, pasos, MOD_LIGERO, dispositivo, guidance_scale=7.5)
 
 
-# 4. Interfaz con pestañas para probar ambos por separado
 if __name__ == "__main__":
-    with gr.Blocks(title="Fase 2: Generador 2D (Medio vs Ligero)") as demo:
-        gr.Markdown(f"# Fase 2: Generación de Diseño 2D | Ejecutando en: **{dispositivo.upper()}**")
+    from vistas.generacion import crear_vista
 
-        # Pestaña 1: Modelo Medio (Calidad y velocidad en GPU)
-        with gr.Tab("Modelo Medio: SDXL-Turbo (~3.5 GB)"):
-            gr.Interface(
-                fn=generar_medio,
-                inputs=[
-                    gr.Textbox(label="Prompt en Inglés (salida de Fase 1)", lines=2),
-                    gr.Slider(minimum=1, maximum=4, value=2, step=1, label="Pasos de inferencia")
-                ],
-                outputs=[
-                    gr.Image(label="Diseño 2D Generado (Salida hacia Fase 3)", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A futuristic monument in Monzalbarba town square, 3D concept art", 2],
-                    ["A medieval brick tower under a starry sky, isometric architectural render", 3]
-                ]
-            )
-
-        # Pestaña 2: Modelo Ligero (Apto para CPU o poca VRAM)
-        with gr.Tab("Modelo Ligero: Segmind Tiny-SD (~1.5 GB)"):
-            gr.Interface(
-                fn=generar_ligero,
-                inputs=[
-                    gr.Textbox(label="Prompt en Inglés (salida de Fase 1)", lines=2),
-                    gr.Slider(minimum=10, maximum=25, value=15, step=5, label="Pasos de inferencia")
-                ],
-                outputs=[
-                    gr.Image(label="Diseño 2D Generado (Salida hacia Fase 3)", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A futuristic monument in Monzalbarba town square, 3D concept art", 15],
-                    ["A medieval brick tower under a starry sky, architectural sketch", 15]
-                ]
-            )
-
-    demo.launch()
+    crear_vista(generar_medio, generar_ligero).launch()
