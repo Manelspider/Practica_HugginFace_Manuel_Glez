@@ -2,39 +2,42 @@
 
 import gradio as gr
 
+from controladores.comparacion import comparar
+from vistas.comparacion import ajustar_resultados
+
 
 def crear_vista(traducir_opus, traducir_nllb):
-    """Construye la interfaz con las funciones de traducción recibidas."""
-    with gr.Blocks(title="Comparador de Traductores IA") as demo:
-        gr.Markdown("# Comparador de Modelos de Traducción (ES → EN)")
-        gr.Markdown("El tiempo mostrado no incluye la carga inicial del modelo.")
+    """Construye una vista con entrada común para los dos traductores."""
 
-        with gr.Tab("Modelo 1: OPUS-MT (GPU si está disponible)"):
-            gr.Interface(
-                fn=traducir_opus,
-                inputs=gr.Textbox(label="Texto en Español", placeholder="Escribe aquí...", lines=3),
-                outputs=[
-                    gr.Textbox(label="Traducción al Inglés"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["Un cartel futurista de las fiestas del ayuntamiento de Monzalbarba"],
-                    ["Una torre medieval de ladrillo bajo un cielo estrellado"]
-                ]
-            )
+    def ejecutar(texto, seleccion):
+        yield from comparar(seleccion, traducir_opus, traducir_nllb, (texto,), (texto,))
 
-        with gr.Tab("Modelo 2: NLLB-200 (GPU si está disponible)"):
-            gr.Interface(
-                fn=traducir_nllb,
-                inputs=gr.Textbox(label="Texto en Español", placeholder="Escribe aquí...", lines=3),
-                outputs=[
-                    gr.Textbox(label="Traducción al Inglés"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["Un cartel futurista de las fiestas del ayuntamiento de Monzalbarba"],
-                    ["Una torre medieval de ladrillo bajo un cielo estrellado"]
-                ]
-            )
+    with gr.Blocks(title="Comparador de traductores IA") as demo:
+        gr.Markdown("# Comparador de traducción · español a inglés")
+        gr.Markdown("Los modelos se ejecutan en orden. Los tiempos no incluyen su carga inicial.")
+        texto = gr.Textbox(label="Texto en español", placeholder="Escribe aquí...", lines=3)
+        seleccion = gr.Radio(
+            choices=[("OPUS-MT · ligero", "ligero"), ("NLLB · alternativo", "alternativo"),
+                     ("Comparar ambos", "ambos")],
+            value="ligero", label="Modelo",
+        )
+        boton = gr.Button("Traducir", variant="primary")
+        gr.Examples(
+            examples=[
+                ["Un cartel futurista de las fiestas del ayuntamiento de Monzalbarba"],
+                ["Una torre medieval de ladrillo bajo un cielo estrellado"],
+            ],
+            inputs=texto,
+        )
+        with gr.Row():
+            with gr.Column() as panel_ligero:
+                resultado_ligero = gr.Textbox(label="Traducción · OPUS-MT", interactive=False)
+                tiempo_ligero = gr.Textbox(label="Tiempo · OPUS-MT", interactive=False)
+            with gr.Column(visible=False) as panel_alternativo:
+                resultado_alternativo = gr.Textbox(label="Traducción · NLLB", interactive=False)
+                tiempo_alternativo = gr.Textbox(label="Tiempo · NLLB", interactive=False)
+        resultados = [resultado_ligero, tiempo_ligero, resultado_alternativo, tiempo_alternativo]
+        seleccion.change(ajustar_resultados, seleccion, [panel_ligero, panel_alternativo, *resultados])
+        boton.click(ejecutar, [texto, seleccion], resultados)
 
     return demo

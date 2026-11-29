@@ -5,7 +5,6 @@ import time
 from threading import Lock
 
 import torch
-import gradio as gr
 from transformers import BlipForConditionalGeneration, BlipProcessor
 
 MOD_MEDIO = "Salesforce/blip-image-captioning-large"
@@ -49,11 +48,8 @@ def ejecutar_etiquetado(imagen_pil, modelo_id):
     """Describe una imagen PIL y devuelve el texto en inglés y el tiempo.
 
     La imagen se convierte a RGB antes de procesarla; el tiempo no incluye
-    la carga inicial del modelo. Una imagen ausente produce un error de Gradio.
+    la carga inicial del modelo. El controlador valida la imagen de entrada.
     """
-    if imagen_pil is None:
-        raise gr.Error("Selecciona una imagen.")
-
     dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
     tipo_dato = torch.float16 if dispositivo == "cuda" else torch.float32
     with _bloqueo_modelo:
@@ -71,19 +67,3 @@ def ejecutar_etiquetado(imagen_pil, modelo_id):
         tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
 
     return descripcion, tiempo
-
-
-def clasificar_medio(imagen_pil):
-    """Describe la imagen con BLIP Large."""
-    return ejecutar_etiquetado(imagen_pil, MOD_MEDIO)
-
-
-def clasificar_ligero(imagen_pil):
-    """Describe la imagen con BLIP Base."""
-    return ejecutar_etiquetado(imagen_pil, MOD_LIGERO)
-
-
-if __name__ == "__main__":
-    from vistas.descripcion import crear_vista
-
-    crear_vista(clasificar_medio, clasificar_ligero).launch()

@@ -3,10 +3,10 @@
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from translator_es_en import traducir_nllb, traducir_opus
-from text_to_image import generar_medio, generar_ligero
-from image_to_depth import estimar_profundidad_ligero, estimar_profundidad_medio
-from clasificator import clasificar_medio, clasificar_ligero
+from controladores.traduccion import traducir_nllb, traducir_opus
+from controladores.generacion import generar_medio, generar_ligero
+from controladores.profundidad import estimar_profundidad_ligero, estimar_profundidad_medio
+from controladores.descripcion import clasificar_medio, clasificar_ligero
 
 NOMBRES_ETAPAS = {1: "Traducir", 2: "Crear imagen", 3: "Describir", 4: "Profundidad"}
 
@@ -63,11 +63,12 @@ def _crear_filas(etapas, con_referencia):
 def seguir_pipeline(idea, referencia, etapas, modo, pasos):
     """Ejecuta las etapas elegidas y emite el avance en cuanto cambia.
 
-    Cada avance contiene el texto usado, la descripción, la imagen, el mapa y
-    el estado de las etapas. El contador de una etapa en curso incluye la carga
-    del modelo; al terminar se muestra el tiempo de inferencia. Una imagen
-    subida inspira la creación si se genera una imagen; si no, se analiza
-    directamente en las etapas 3 y 4.
+    Las etapas se ejecutan en orden. Cada avance contiene el texto, la
+    descripción, la imagen, el mapa y el estado de las etapas. El hilo permite
+    actualizar el contador mientras trabaja el modelo; no ejecuta las etapas en
+    paralelo. El contador incluye la carga; al terminar se muestra la inferencia.
+    Una referencia se describe antes de crear la imagen o, si no se genera,
+    se analiza directamente en las etapas 3 y 4.
     """
     etapas = set(etapas or [])
     aviso = validar_etapas(idea, referencia, etapas)
@@ -91,7 +92,7 @@ def seguir_pipeline(idea, referencia, etapas, modo, pasos):
     with ThreadPoolExecutor(max_workers=1) as executor:
 
         def ejecutar(clave, funcion, *argumentos):
-            """Ejecuta una etapa en un hilo y emite su contador cada 0,5 s."""
+            """Emite el contador cada 0,5 s y devuelve el resultado del modelo."""
             fila = filas[clave]
             fila["estado"] = "curso"
             comienzo = time.perf_counter()

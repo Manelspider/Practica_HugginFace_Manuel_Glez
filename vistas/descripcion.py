@@ -2,22 +2,35 @@
 
 import gradio as gr
 
+from controladores.comparacion import comparar
+from vistas.comparacion import ajustar_resultados
+
 
 def crear_vista(clasificar_medio, clasificar_ligero):
-    """Construye la interfaz con las funciones de descripción recibidas."""
-    with gr.Blocks(title="Fase 3: Descripción de imágenes") as demo:
-        gr.Markdown("# Fase 3: Descripción de imágenes")
-        gr.Markdown("La descripción está en inglés. El tiempo no incluye la carga inicial del modelo.")
-        with gr.Tab("BLIP Large (GPU si está disponible)"):
-            gr.Interface(
-                fn=clasificar_medio,
-                inputs=gr.Image(label="Imagen de entrada", type="pil"),
-                outputs=[gr.Textbox(label="Descripción en inglés"), gr.Textbox(label="Tiempo")]
-            )
-        with gr.Tab("BLIP Base (GPU si está disponible)"):
-            gr.Interface(
-                fn=clasificar_ligero,
-                inputs=gr.Image(label="Imagen de entrada", type="pil"),
-                outputs=[gr.Textbox(label="Descripción en inglés"), gr.Textbox(label="Tiempo")]
-            )
+    """Construye una vista con una imagen común para los dos modelos BLIP."""
+
+    def ejecutar(imagen, seleccion):
+        yield from comparar(seleccion, clasificar_ligero, clasificar_medio, (imagen,), (imagen,))
+
+    with gr.Blocks(title="Comparador de descripción de imágenes") as demo:
+        gr.Markdown("# Comparador de descripción de imágenes")
+        gr.Markdown("La descripción está en inglés. Los tiempos no incluyen la carga inicial del modelo.")
+        imagen = gr.Image(label="Imagen de entrada", type="pil")
+        seleccion = gr.Radio(
+            choices=[("BLIP Base · ligero", "ligero"), ("BLIP Large · alternativo", "alternativo"),
+                     ("Comparar ambos", "ambos")],
+            value="ligero", label="Modelo",
+        )
+        boton = gr.Button("Describir", variant="primary")
+        with gr.Row():
+            with gr.Column() as panel_ligero:
+                resultado_ligero = gr.Textbox(label="Descripción · BLIP Base", interactive=False)
+                tiempo_ligero = gr.Textbox(label="Tiempo · BLIP Base", interactive=False)
+            with gr.Column(visible=False) as panel_alternativo:
+                resultado_alternativo = gr.Textbox(label="Descripción · BLIP Large", interactive=False)
+                tiempo_alternativo = gr.Textbox(label="Tiempo · BLIP Large", interactive=False)
+        resultados = [resultado_ligero, tiempo_ligero, resultado_alternativo, tiempo_alternativo]
+        seleccion.change(ajustar_resultados, seleccion, [panel_ligero, panel_alternativo, *resultados])
+        boton.click(ejecutar, [imagen, seleccion], resultados)
+
     return demo

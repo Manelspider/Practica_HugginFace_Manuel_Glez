@@ -54,9 +54,6 @@ def ejecutar_generacion(prompt_en, pasos, modelo_id, dispositivo, guidance_scale
     ``pasos`` controla las iteraciones de generación y ``guidance_scale`` la
     influencia del texto. El tiempo no incluye la carga inicial del modelo.
     """
-    if not prompt_en or not prompt_en.strip():
-        return None, "0.00 s"
-
     with _bloqueo_modelo:
         pipe = _cargar_generador(modelo_id, dispositivo)
         if dispositivo == "cuda":
@@ -74,21 +71,3 @@ def ejecutar_generacion(prompt_en, pasos, modelo_id, dispositivo, guidance_scale
         tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
 
     return imagen, tiempo
-
-
-def generar_medio(prompt_en, pasos=2):
-    """Genera con SDXL-Turbo y sus ajustes de pasos y guía."""
-    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-    return ejecutar_generacion(prompt_en, pasos, MOD_MEDIO, dispositivo, guidance_scale=0.0)
-
-
-def generar_ligero(prompt_en, pasos=15):
-    """Genera con Tiny-SD y sus ajustes de pasos y guía."""
-    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-    return ejecutar_generacion(prompt_en, pasos, MOD_LIGERO, dispositivo, guidance_scale=7.5)
-
-
-if __name__ == "__main__":
-    from vistas.generacion import crear_vista
-
-    crear_vista(generar_medio, generar_ligero).launch()

@@ -2,45 +2,63 @@
 
 import gradio as gr
 
+from controladores.comparacion import comparar
+from vistas.comparacion import ajustar_resultados
+
 
 def crear_vista(generar_medio, generar_ligero):
-    """Construye la interfaz con las funciones de generación recibidas."""
-    with gr.Blocks(title="Fase 2: Generador 2D (Medio vs Ligero)") as demo:
-        gr.Markdown("# Fase 2: Generación de Diseño 2D")
-        gr.Markdown("El tiempo mostrado no incluye la carga inicial del modelo.")
+    """Construye una vista con el mismo texto y pasos propios para cada modelo."""
 
-        with gr.Tab("SDXL-Turbo (GPU si está disponible)"):
-            gr.Interface(
-                fn=generar_medio,
-                inputs=[
-                    gr.Textbox(label="Prompt en Inglés (salida de Fase 1)", lines=2),
-                    gr.Slider(minimum=1, maximum=4, value=2, step=1, label="Pasos de inferencia")
-                ],
-                outputs=[
-                    gr.Image(label="Diseño 2D Generado (Salida hacia Fase 3)", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A wooden chair, centered and fully visible", 2],
-                    ["A small stone statue, centered and fully visible", 3]
-                ]
-            )
+    def ejecutar(texto, seleccion, pasos_ligero, pasos_alternativo):
+        yield from comparar(
+            seleccion, generar_ligero, generar_medio,
+            (texto, pasos_ligero), (texto, pasos_alternativo),
+        )
 
-        with gr.Tab("Tiny-SD (GPU si está disponible)"):
-            gr.Interface(
-                fn=generar_ligero,
-                inputs=[
-                    gr.Textbox(label="Prompt en Inglés (salida de Fase 1)", lines=2),
-                    gr.Slider(minimum=10, maximum=25, value=15, step=5, label="Pasos de inferencia")
-                ],
-                outputs=[
-                    gr.Image(label="Diseño 2D Generado (Salida hacia Fase 3)", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución")
-                ],
-                examples=[
-                    ["A wooden chair, centered and fully visible", 15],
-                    ["A small stone statue, centered and fully visible", 15]
-                ]
+    def ajustar(seleccion):
+        return (
+            *ajustar_resultados(seleccion),
+            gr.update(visible=seleccion in ("ligero", "ambos")),
+            gr.update(visible=seleccion in ("alternativo", "ambos")),
+        )
+
+    with gr.Blocks(title="Comparador de generadores de imágenes") as demo:
+        gr.Markdown("# Comparador de generación de imágenes")
+        gr.Markdown(
+            "Ambos modelos usan el mismo texto, pero cada uno tiene sus propios pasos. "
+            "Se ejecutan en orden y los tiempos no incluyen la carga inicial."
+        )
+        texto = gr.Textbox(label="Texto en inglés", lines=2)
+        seleccion = gr.Radio(
+            choices=[("Tiny-SD · ligero", "ligero"), ("SDXL-Turbo · alternativo", "alternativo"),
+                     ("Comparar ambos", "ambos")],
+            value="ligero", label="Modelo",
+        )
+        with gr.Row():
+            pasos_ligero = gr.Slider(minimum=10, maximum=25, value=15, step=5, label="Pasos · Tiny-SD")
+            pasos_alternativo = gr.Slider(
+                minimum=1, maximum=4, value=2, step=1, label="Pasos · SDXL-Turbo", visible=False,
             )
+        boton = gr.Button("Generar", variant="primary")
+        gr.Examples(
+            examples=[
+                ["A wooden chair, centered and fully visible"],
+                ["A small stone statue, centered and fully visible"],
+            ],
+            inputs=texto,
+        )
+        with gr.Row():
+            with gr.Column() as panel_ligero:
+                resultado_ligero = gr.Image(label="Imagen · Tiny-SD", type="pil", interactive=False)
+                tiempo_ligero = gr.Textbox(label="Tiempo · Tiny-SD", interactive=False)
+            with gr.Column(visible=False) as panel_alternativo:
+                resultado_alternativo = gr.Image(label="Imagen · SDXL-Turbo", type="pil", interactive=False)
+                tiempo_alternativo = gr.Textbox(label="Tiempo · SDXL-Turbo", interactive=False)
+        resultados = [resultado_ligero, tiempo_ligero, resultado_alternativo, tiempo_alternativo]
+        seleccion.change(
+            ajustar, seleccion,
+            [panel_ligero, panel_alternativo, *resultados, pasos_ligero, pasos_alternativo],
+        )
+        boton.click(ejecutar, [texto, seleccion, pasos_ligero, pasos_alternativo], resultados)
 
     return demo

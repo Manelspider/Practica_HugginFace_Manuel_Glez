@@ -4,7 +4,6 @@ import gc
 import time
 from threading import Lock
 
-import gradio as gr
 import torch
 from transformers import pipeline
 
@@ -47,11 +46,8 @@ def ejecutar_profundidad(imagen_pil, modelo_id):
     """Devuelve el mapa de profundidad relativa y el tiempo de inferencia.
 
     El mapa es una imagen 2D, no una malla 3D. La carga inicial queda fuera
-    del tiempo medido y una imagen ausente produce un error de Gradio.
+    del tiempo medido. El controlador valida la imagen de entrada.
     """
-    if imagen_pil is None:
-        raise gr.Error("Selecciona una imagen para estimar la profundidad.")
-
     dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
     with _bloqueo_modelo:
         pipe = _cargar_modelo(modelo_id, dispositivo)
@@ -64,19 +60,3 @@ def ejecutar_profundidad(imagen_pil, modelo_id):
         tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
 
     return mapa, tiempo
-
-
-def estimar_profundidad_medio(imagen_pil):
-    """Estima la profundidad con Depth Anything V2 Base."""
-    return ejecutar_profundidad(imagen_pil, MOD_MEDIO)
-
-
-def estimar_profundidad_ligero(imagen_pil):
-    """Estima la profundidad con Depth Anything V2 Small."""
-    return ejecutar_profundidad(imagen_pil, MOD_LIGERO)
-
-
-if __name__ == "__main__":
-    from vistas.profundidad import crear_vista
-
-    crear_vista(estimar_profundidad_medio, estimar_profundidad_ligero).launch()

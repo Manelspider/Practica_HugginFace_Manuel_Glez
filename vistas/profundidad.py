@@ -2,31 +2,41 @@
 
 import gradio as gr
 
+from controladores.comparacion import comparar
+from vistas.comparacion import ajustar_resultados
+
 
 def crear_vista(estimar_profundidad_medio, estimar_profundidad_ligero):
-    """Construye la interfaz con las funciones de profundidad recibidas."""
-    with gr.Blocks(title="Fase 4: Estimación de profundidad") as demo:
-        gr.Markdown("# Fase 4: Estimación de profundidad")
+    """Construye una vista con una imagen común para ambos modelos."""
+
+    def ejecutar(imagen, seleccion):
+        yield from comparar(
+            seleccion, estimar_profundidad_ligero, estimar_profundidad_medio, (imagen,), (imagen,),
+        )
+
+    with gr.Blocks(title="Comparador de profundidad") as demo:
+        gr.Markdown("# Comparador de profundidad")
         gr.Markdown(
             "El resultado es un mapa de profundidad relativa, no una malla 3D. "
-            "El tiempo no incluye la carga inicial del modelo."
+            "Los tiempos no incluyen la carga inicial del modelo."
         )
-        with gr.Tab("Depth Anything V2 Base"):
-            gr.Interface(
-                fn=estimar_profundidad_medio,
-                inputs=gr.Image(label="Imagen de entrada", type="pil"),
-                outputs=[
-                    gr.Image(label="Mapa de profundidad", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución"),
-                ],
-            )
-        with gr.Tab("Depth Anything V2 Small"):
-            gr.Interface(
-                fn=estimar_profundidad_ligero,
-                inputs=gr.Image(label="Imagen de entrada", type="pil"),
-                outputs=[
-                    gr.Image(label="Mapa de profundidad", type="pil"),
-                    gr.Textbox(label="Tiempo de ejecución"),
-                ],
-            )
+        imagen = gr.Image(label="Imagen de entrada", type="pil")
+        seleccion = gr.Radio(
+            choices=[("Depth Anything V2 Small · ligero", "ligero"),
+                     ("Depth Anything V2 Base · alternativo", "alternativo"),
+                     ("Comparar ambos", "ambos")],
+            value="ligero", label="Modelo",
+        )
+        boton = gr.Button("Estimar profundidad", variant="primary")
+        with gr.Row():
+            with gr.Column() as panel_ligero:
+                resultado_ligero = gr.Image(label="Profundidad · Small", type="pil", interactive=False)
+                tiempo_ligero = gr.Textbox(label="Tiempo · Small", interactive=False)
+            with gr.Column(visible=False) as panel_alternativo:
+                resultado_alternativo = gr.Image(label="Profundidad · Base", type="pil", interactive=False)
+                tiempo_alternativo = gr.Textbox(label="Tiempo · Base", interactive=False)
+        resultados = [resultado_ligero, tiempo_ligero, resultado_alternativo, tiempo_alternativo]
+        seleccion.change(ajustar_resultados, seleccion, [panel_ligero, panel_alternativo, *resultados])
+        boton.click(ejecutar, [imagen, seleccion], resultados)
+
     return demo

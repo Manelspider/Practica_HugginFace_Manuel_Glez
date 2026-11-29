@@ -36,10 +36,9 @@ def ejecutar_traduccion(texto, modelo_id, dispositivo):
     El tiempo no incluye la carga del modelo. En NLLB se fuerza el inglés
     como idioma de salida mediante el token ``eng_Latn``.
     """
-    if not texto or not texto.strip():
-        return "", "0.00 s"
-
     tokenizer, modelo = cargar_traductor(modelo_id, dispositivo)
+    if dispositivo == "cuda":
+        torch.cuda.synchronize()
     inicio = time.perf_counter()
     entradas = tokenizer(texto, return_tensors="pt").to(dispositivo)
     opciones = {"max_new_tokens": 128}
@@ -50,23 +49,7 @@ def ejecutar_traduccion(texto, modelo_id, dispositivo):
         resultado = modelo.generate(**entradas, **opciones)
     traduccion = tokenizer.batch_decode(resultado, skip_special_tokens=True)[0].strip()
 
+    if dispositivo == "cuda":
+        torch.cuda.synchronize()
     tiempo = f"{time.perf_counter() - inicio:.3f} s ({dispositivo.upper()})"
     return traduccion, tiempo
-
-
-def traducir_opus(texto):
-    """Traduce con OPUS-MT, usando CUDA si está disponible."""
-    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-    return ejecutar_traduccion(texto, MOD_OPUS, dispositivo)
-
-
-def traducir_nllb(texto):
-    """Traduce con NLLB, usando CUDA si está disponible."""
-    dispositivo = "cuda" if torch.cuda.is_available() else "cpu"
-    return ejecutar_traduccion(texto, MOD_NLLB, dispositivo)
-
-
-if __name__ == "__main__":
-    from vistas.traduccion import crear_vista
-
-    crear_vista(traducir_opus, traducir_nllb).launch()

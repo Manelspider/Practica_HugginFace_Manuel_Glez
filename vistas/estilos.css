@@ -45,6 +45,17 @@
 .paso.listo .icono { background: #b91c1c; color: #fff; }
 .paso.omitida { opacity: .4; }
 .total { margin-top: .7rem; font-size: .9rem; opacity: .85; }
+.espera-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: .8rem 0;
+    padding: .8rem 1rem;
+    border: 1px solid rgba(239, 68, 68, .4);
+    border-radius: 12px;
+    background: rgba(239, 68, 68, .08);
+}
+.espera-total strong { color: #ef4444; font-size: 1.2rem; }
 .aviso { padding: .9rem 1rem; border-left: 4px solid #ef4444; border-radius: 8px; background: rgba(239, 68, 68, .12); }
 .espera { padding: .9rem 1rem; border-radius: 12px; background: var(--background-fill-secondary); opacity: .85; }
 
