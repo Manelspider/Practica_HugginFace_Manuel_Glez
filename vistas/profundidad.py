@@ -1,5 +1,12 @@
 """Vista de comparación de modelos de profundidad."""
 
+# Al ejecutar este archivo directamente, Python no añade la raíz del proyecto.
+if __name__ == "__main__" and not __package__:
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import gradio as gr
 
 from controladores.comparacion import comparar
@@ -40,3 +47,9 @@ def crear_vista(estimar_profundidad_medio, estimar_profundidad_ligero):
         boton.click(ejecutar, [imagen, seleccion], resultados)
 
     return demo
+
+
+if __name__ == "__main__":
+    from controladores.profundidad import estimar_profundidad_ligero, estimar_profundidad_medio
+
+    crear_vista(estimar_profundidad_medio, estimar_profundidad_ligero).launch()

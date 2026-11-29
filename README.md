@@ -9,9 +9,6 @@ Combina cuatro tareas de IA y permite ejecutarlas juntas o por separado.
 3. **Descripción:** describe la imagen en inglés.
 4. **Profundidad:** estima un mapa de profundidad relativa de la imagen.
 
-El mapa es una imagen 2D: **no es una malla 3D ni una medida fiable en metros**.
-Los resultados son orientativos y requieren revisión humana.
-
 ## Instalación y ejecución
 
 Se necesita Python, conexión a internet para descargar los modelos la primera
@@ -24,18 +21,6 @@ python -m pip install gradio transformers diffusers accelerate sentencepiece pil
 python app.py
 ```
 
-Abre en el navegador la dirección local que muestra Gradio. La descarga inicial
-puede tardar y ocupar varios gigabytes. El proyecto se ha probado en Windows con
-Python 3.14.6, Gradio 6.32.0 y una GPU NVIDIA; otras combinaciones no están
-certificadas. La ejecución en CPU puede ser mucho más lenta.
-
-Para abrir una fase independiente, ejecuta `python -m controladores.traduccion`,
-`python -m controladores.generacion`, `python -m controladores.descripcion` o
-`python -m controladores.profundidad` desde la raíz del proyecto.
-En cada vista puedes ejecutar el modelo ligero, el alternativo o comparar ambos
-con la misma entrada. La comparación los ejecuta en orden y muestra sus
-resultados y tiempos por separado. En generación puedes ajustar los pasos de
-cada modelo; las imágenes son aleatorias y pueden variar entre ejecuciones.
 
 ## Cómo usar la pantalla principal
 
@@ -73,23 +58,6 @@ resultados. La justificación y la comparación real de los traductores están e
 - `vistas/`: interfaz principal, pantallas independientes y estilos.
 - `tests/`: pruebas de los controladores, la conexión entre etapas y las comparativas.
 
-Para ejecutar las pruebas sin cargar modelos: `python -m unittest discover -s tests`.
-
-Por ejemplo, en el flujo completo, la traducción alimenta al generador y la
-imagen generada alimenta a BLIP y a Depth Anything. La descripción de la etapa 3
-no es una entrada de la etapa 4. Cada fase carga su modelo cuando se necesita;
-se conserva el último de cada fase para reutilizarlo. Las fases de imagen,
-descripción y profundidad usan un bloqueo para proteger su modelo compartido.
-
-Se usa CUDA si PyTorch la detecta; en caso contrario, CPU. Esto no implica
-ejecución conjunta CPU/GPU ni aceleración automática de una GPU AMD o APU.
-El **tiempo total de espera** se mide en el navegador desde que se pulsa Crear
-hasta que termina la ejecución; incluye la cola y la carga de modelos, sean
-una, dos o todas las etapas. El tiempo de procesamiento en el servidor empieza
-cuando se atiende la petición, por lo que no incluye la cola. El tiempo final de
-cada fase excluye la carga y refleja la inferencia y su preparación local.
-Los resultados aparecen al terminar cada fase; el progreso del servidor se
-actualiza aproximadamente cada medio segundo.
 
 ## Límites de uso
 
