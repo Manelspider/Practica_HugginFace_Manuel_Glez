@@ -17,7 +17,7 @@ PyTorch y torchvision siguiendo las [instrucciones oficiales](https://pytorch.or
 para tu sistema y, después, las demás dependencias:
 
 ```powershell
-python -m pip install gradio transformers diffusers accelerate sentencepiece pillow safetensors
+python -m pip install -r requirements.txt
 python app.py
 ```
 
